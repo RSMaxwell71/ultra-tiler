@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Category": "Window Management",
+        "Description": "Tiling window manager for one landscape and one portrait screen",
+        "EnabledByDefault": false,
+        "Icon": "preferences-system-windows-effect-tiling",
+        "License": "GPL-3.0-or-later",
+        "Name": "ultra-tiler"
+    },
+    "X-KDE-ConfigModule": "kwin_ultratiler_config"
+}

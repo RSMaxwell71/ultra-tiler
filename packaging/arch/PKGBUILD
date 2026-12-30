@@ -1,0 +1,30 @@
+# ultra-tiler: built from this working tree against the installed KWin.
+#   cd packaging/arch && makepkg -f        (scripts/rebuild.sh does this for plasma-keeper)
+# The plugin only loads in the KWin version it was built for, so pkgver carries that version
+# and every rebuild after a KWin update is a new, upgradable package.
+_src=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../..")
+_kwin=$(sed -n 's/^set(PACKAGE_VERSION "\(.*\)")/\1/p' /usr/lib/cmake/KWin/KWinConfigVersion.cmake)
+
+pkgname=ultra-tiler
+pkgver=$(sed -n 's/^project(ultra-tiler VERSION \([0-9.]*\).*/\1/p' "$_src/CMakeLists.txt").kwin$_kwin
+pkgrel=1
+pkgdesc="Tiling for KWin with rounded corners, focus border and shadows (compiled effect)"
+arch=('x86_64')
+url="https://github.com/RSMaxwell71/ultra-tiler"
+license=('GPL-3.0-or-later')
+depends=('kwin' 'kglobalaccel' 'kconfig' 'kcmutils' 'kwidgetsaddons' 'plasma-activities' 'kirigami' 'qt6-declarative' 'qqc2-desktop-style')
+makedepends=('cmake' 'extra-cmake-modules' 'ninja' 'vulkan-headers')  # vulkan-headers: KWin's CMake config requires it
+checkdepends=('kwayland') # optional test tool only; the tests themselves need nothing extra
+
+build() {
+    cmake -S "$_src" -B build -G Ninja -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release
+    cmake --build build
+}
+
+check() {
+    ctest --test-dir build --output-on-failure
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ultra-tiler settings
+Comment=Layouts, gaps, window lists, appearance and profiles of the ultra-tiler tiler
+Exec=ultra-tiler-settings
+Icon=preferences-system-windows
+Categories=Qt;KDE;Settings;DesktopSettings;
+Keywords=tiling;tiler;windows;gaps;layout;profile;
