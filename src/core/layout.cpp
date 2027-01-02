@@ -3,7 +3,9 @@
 #include <QHash>
 #include <QSet>
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <tuple>
 
 namespace Layout
 {
@@ -336,13 +338,15 @@ void treeResetAxes(Node *node)
     treeResetAxes(node->b.get());
 }
 
+static void turn(Node *split) { split->axis = split->axis == 'h' ? 'v' : 'h'; }
+
 bool treeToggle(Node *tree, const QString &id)
 {
     const Parent p = treeParent(tree, id);
     if (!p.node) {
         return false;
     }
-    p.node->axis = p.node->axis == 'h' ? 'v' : 'h';
+    turn(p.node);
     p.node->toggled = true;
     return true;
 }
@@ -526,6 +530,14 @@ static QHash<QString, double> rowShares(const QStringList &ids, const QList<doub
     return out;
 }
 
+static bool allFit(const Rects &rects, const QHash<QString, QSizeF> &mins)
+{
+    return std::all_of(rects.cbegin(), rects.cend(), [&](const auto &tile) {
+        const QSizeF m = minOf(mins, tile.first);
+        return (m.width() <= 0 || tile.second.width() >= m.width()) && (m.height() <= 0 || tile.second.height() >= m.height());
+    });
+}
+
 static Rects computeOnce(const QString &layout, const QRectF &area, const QStringList &ids, const Params &params,
                          const QHash<QString, double> &shares, bool *halfDropped = nullptr)
 {
@@ -545,9 +557,7 @@ static Rects computeOnce(const QString &layout, const QRectF &area, const QStrin
     // When its minimum does not fit that part, it takes the whole area instead of floating.
     if (n == 1 && !half && (params.lone == "half-height" || params.lone == "half-width")) {
         const QRectF part = round(inset(halves(area, params.lone == "half-height" ? Dir::Up : Dir::Left).first, outer));
-        const QSizeF m = minOf(params.minSizes, ids.first());
-        const bool fits = (m.width() <= 0 || part.width() >= m.width()) && (m.height() <= 0 || part.height() >= m.height());
-        out.append({ids.first(), fits ? part : round(inset(area, outer))});
+        out.append({ids.first(), allFit({{ids.first(), part}}, params.minSizes) ? part : round(inset(area, outer))});
         return out;
     }
 
@@ -599,9 +609,149 @@ static Rects computeOnce(const QString &layout, const QRectF &area, const QStrin
     return out;
 }
 
-Rects compute(const QString &layout, const QRectF &area, const QStringList &ids, const Params &params, Rects *tooSmall,
-              bool *halfDropped)
+static Tree clone(const Node *node)
 {
+    if (!node) {
+        return nullptr;
+    }
+    Tree out = split(clone(node->a.get()), clone(node->b.get()), node->axis, node->toggled);
+    out->id = node->id;
+    out->ratio = node->ratio;
+    return out;
+}
+
+// The splits that divide space between active windows, level by level: the outer ones first.
+static QList<Node *> splitsInUse(Node *root, const QSet<QString> &active)
+{
+    QList<Node *> level{root}, used;
+    while (!level.isEmpty()) {
+        QList<Node *> next;
+        for (Node *node : std::as_const(level)) {
+            if (!node || node->isLeaf()) {
+                continue;
+            }
+            if (hasActive(node->a.get(), active) && hasActive(node->b.get(), active)) {
+                used << node;
+            }
+            next << node->a.get() << node->b.get();
+        }
+        level = next;
+    }
+    return used;
+}
+
+// A dwindle tree in which every active window gets its minimum, or null when none was found.
+// One of `movable` goes to another tile, the largest first; otherwise as few splits as possible
+// turn, the inner ones first; otherwise one of `movable` splits another tile across its shorter
+// side. A split that the user chose is changed only when none of that helps, and then the other
+// windows move.
+static Tree roomFor(const QStringList &movable, const QRectF &area, const QStringList &active, Params params)
+{
+    Node *tree = params.tree;
+    const auto lay = [&](Node *t, const QStringList &ids) {
+        params.tree = t;
+        return computeOnce("dwindle", area, ids, params, {});
+    };
+
+    const auto moved = [&](const QString &id, bool across) -> Tree {
+        const Tree without = treeRemove(clone(tree), id);
+        QStringList others = active;
+        others.removeAll(id);
+        Rects tiles = lay(without.get(), others);
+        std::stable_sort(tiles.begin(), tiles.end(), [](const auto &x, const auto &y) {
+            return x.second.width() * x.second.height() > y.second.width() * y.second.height();
+        });
+        QStringList targets = leaves(without.get());
+        const Parent own = treeParent(tree, id);
+        if (const Node *other = !own.node ? nullptr : own.side == 'a' ? own.node->b.get() : own.node->a.get(); other && other->isLeaf()) {
+            targets.removeAll(other->id); // the tile it shares now: that split turns instead, and keeps its order and ratio
+        }
+        for (const auto &[target, rect] : std::as_const(tiles)) {
+            if (!targets.contains(target)) { // the pinned half is not in the tree
+                continue;
+            }
+            Tree out = treeInsert(clone(without.get()), id, target);
+            if (across) {
+                lay(out.get(), active); // gives the new split its usual axis
+                turn(treeParent(out.get(), id).node);
+            }
+            if (allFit(lay(out.get(), active), params.minSizes)) {
+                return out;
+            }
+        }
+        return nullptr;
+    };
+
+    const auto turned = [&](bool chosenToo) -> Tree {
+        // shortcut: only the 6 innermost splits are turned (64 layouts), search smarter if a screen ever holds more windows
+        const auto inner = [&](Node *root) {
+            const QList<Node *> all = splitsInUse(root, QSet<QString>(active.cbegin(), active.cend()));
+            return all.last(std::min<qsizetype>(all.size(), 6));
+        };
+        const QList<Node *> splits = inner(tree);
+        uint chosen = 0; // the splits that the user chose
+        QList<uint> choices;
+        for (int i = 0; i < splits.size(); i++) {
+            chosen |= uint(splits[i]->toggled) << i;
+        }
+        for (uint choice = 1; choice < 1u << splits.size(); choice++) {
+            if (bool(choice & chosen) == chosenToo) {
+                choices << choice;
+            }
+        }
+        std::sort(choices.begin(), choices.end(), [chosen](uint x, uint y) {
+            return std::tuple(std::popcount(x & chosen), std::popcount(x), y) < std::tuple(std::popcount(y & chosen), std::popcount(y), x);
+        });
+        for (const uint choice : std::as_const(choices)) {
+            Tree out = clone(tree);
+            const QList<Node *> own = inner(out.get());
+            for (int i = 0; i < own.size(); i++) {
+                if (choice >> i & 1) {
+                    turn(own[i]);
+                    own[i]->toggled = false; // its axis is no longer the user's choice
+                }
+            }
+            if (allFit(lay(out.get(), active), params.minSizes)) {
+                return out;
+            }
+        }
+        return nullptr;
+    };
+
+    QStringList free, held; // held: in a split that the user chose, which moving the window away would undo
+    for (const QString &id : movable) {
+        const Node *split = treeParent(tree, id).node;
+        (split && split->toggled ? held : free) << id;
+    }
+    const auto movedAny = [&](const QStringList &ids, bool across) -> Tree {
+        for (const QString &id : ids) {
+            if (Tree out = moved(id, across)) {
+                return out;
+            }
+        }
+        return nullptr;
+    };
+    Tree out = movedAny(free, false);
+    out = out ? std::move(out) : turned(false);
+    out = out ? std::move(out) : movedAny(free, true);
+    out = out ? std::move(out) : turned(true);
+    out = out ? std::move(out) : movedAny(held, false);
+    out = out ? std::move(out) : movedAny(held, true);
+    if (out || active.size() > 10) { // shortcut: with more windows, trying them all would hold up KWin
+        return out;
+    }
+    QStringList others(active.crbegin(), active.crend());
+    others.removeIf([&](const QString &id) { return movable.contains(id) || (params.half && params.half->id == id); });
+    out = movedAny(others, false);
+    return out ? std::move(out) : movedAny(others, true);
+}
+
+Rects compute(const QString &layout, const QRectF &area, const QStringList &ids, const Params &params, Rects *tooSmall,
+              bool *halfDropped, bool *rearranged)
+{
+    if (rearranged) {
+        *rearranged = false;
+    }
     if (tooSmall) {
         tooSmall->clear();
     }
@@ -625,22 +775,11 @@ Rects compute(const QString &layout, const QRectF &area, const QStringList &ids,
         if (layout == "monocle" && !params.half) {
             break;
         }
-        bool fits = true;
-        for (const QString &id : active) {
-            const auto r = rectOf(out, id);
-            if (!r) {
-                continue;
-            }
-            const QSizeF m = minOf(params.minSizes, id);
-            if ((m.width() > 0 && r->width() < m.width()) || (m.height() > 0 && r->height() < m.height())) {
-                fits = false;
-                break;
-            }
-        }
-        if (fits) {
+        if (allFit(out, params.minSizes)) {
             break;
         }
-        // The most recently tiled window gives way, whether or not it is the one that is too small.
+        // The last window in the order gives way, whether or not it is the one that is too small;
+        // in dwindle only when rearranging makes no room.
         // A pinned half never floats: the latest other window gives way instead.
         int drop = active.size() - 1;
         if (params.half && active.at(drop) == params.half->id) {
@@ -653,6 +792,20 @@ Rects compute(const QString &layout, const QRectF &area, const QStringList &ids,
             return out;
         }
         const QString id = active.at(drop);
+        if (layout == "dwindle" && params.tree) {
+            QStringList movable{id};
+            if (params.newest != id && active.contains(params.newest) && !(params.half && params.half->id == params.newest)) {
+                movable.prepend(params.newest);
+            }
+            if (Tree better = roomFor(movable, area, active, params)) {
+                *params.tree = std::move(*better); // in place: the caller owns the root
+                if (rearranged) {
+                    *rearranged = true;
+                }
+                out = computeOnce(layout, area, active, params, shares);
+                break;
+            }
+        }
         if (tooSmall) {
             tooSmall->append({id, rectOf(out, id).value_or(QRectF())});
         }

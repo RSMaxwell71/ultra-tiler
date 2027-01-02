@@ -1,6 +1,7 @@
 // Port of tests/layout.test.js: same areas, same expected rects.
 #include "core/layout.h"
 
+#include <QElapsedTimer>
 #include <QTest>
 
 using namespace Layout;
@@ -317,7 +318,7 @@ private Q_SLOTS:
     void dwindleFloatsTheLatestWindowWhenBothMinimumsCannotFit()
     {
         auto p = with(noGaps(), [](Params &p) {
-            p.minSizes = {{"A", QSizeF(0, 814)}, {"B", QSizeF(0, 814)}};
+            p.minSizes = {{"A", QSizeF(600, 814)}, {"B", QSizeF(600, 814)}};
         });
         Rects tooSmall;
         const auto out = dw(R(0, 0, 1000, 1424), {"A", "B"}, p, &tooSmall).out;
@@ -325,6 +326,259 @@ private Q_SLOTS:
         QCOMPARE(tooSmall.size(), 1);
         QCOMPARE(tooSmall.first().first, QString("B"));
         QCOMPARE(tooSmall.first().second, R(0, 712, 1000, 712)); // where B's tile would have been
+    }
+
+    void dwindlePutsAWindowThatDoesNotFitInAnotherTileWithRoom()
+    {
+        // B's tile cannot be shared side by side (908 + 502 + gap > 1412), A's can
+        const auto p = with(noGaps(), [](Params &p) {
+            p.gapInner = 10;
+            p.gapOuter = 14;
+            p.minSizes = {{"A", QSizeF(176, 82)}, {"B", QSizeF(908, 588)}, {"C", QSizeF(502, 394)}};
+        });
+        Rects tooSmall;
+        const auto d = dw(R(0, 0, 1440, 2524), {"A", "B", "C"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(dump(d.out), "A=14,14,701,1243 B=14,1267,1412,1243 C=725,14,701,1243");
+        QCOMPARE(leaves(d.tree.get()), (QStringList{"A", "C", "B"})); // it stays there
+    }
+
+    void dwindleTurnsASplitWhenNoTileHasRoom()
+    {
+        const QSizeF m(900, 300);
+        const auto p = with(noGaps(), [&](Params &p) { p.minSizes = {{"A", m}, {"B", m}, {"C", m}}; });
+        Rects tooSmall;
+        const auto d = dw(R(0, 0, 1000, 2000), {"A", "B", "C"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(dump(d.out), "A=0,0,1000,1000 B=0,1000,1000,500 C=0,1500,1000,500");
+    }
+
+    void dwindleTriesTheLargestTileFirst()
+    {
+        auto p = with(noGaps(), [](Params &p) {
+            p.minSizes = {{"A", QSizeF(100, 100)}, {"B", QSizeF(200, 1000)}, {"C", QSizeF(100, 700)}, {"D", QSizeF(100, 400)}};
+        });
+        Tree tree = treeInsert(treeInsert(treeFromOrder({"A", "B"}), "C", "A"), "D", "C");
+        p.tree = tree.get();
+        Rects tooSmall;
+        compute("dwindle", PORT, {"A", "B", "C", "D"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(leaves(tree.get()), (QStringList{"A", "C", "B", "D"}));
+    }
+
+    void dwindleSplitsATileAcrossItsShorterSideWhenOnlyThatFits()
+    {
+        const auto p = with(noGaps(), [](Params &p) {
+            p.minSizes = {{"A", QSizeF(800, 300)}, {"B", QSizeF(800, 900)}, {"C", QSizeF(800, 300)}};
+        });
+        Rects tooSmall;
+        const auto d = dw(LAND, {"A", "B", "C"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(dump(d.out), "A=0,0,1000,500 B=1000,0,1000,1000 C=0,500,1000,500");
+    }
+
+    void dwindleUndoesATurnThatDoesNotHelp()
+    {
+        const auto p = with(noGaps(), [](Params &p) {
+            p.minSizes = {{"A", QSizeF(200, 300)}, {"B", QSizeF(900, 300)}, {"C", QSizeF(900, 300)}};
+        });
+        Rects tooSmall;
+        dw(R(0, 0, 1000, 1000), {"A", "B", "C"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+    }
+
+    void dwindleRearrangesTheRestAfterAWindowFloats()
+    {
+        const QSizeF m(900, 900);
+        auto p = with(noGaps(), [&](Params &p) { p.minSizes = {{"A", m}, {"B", m}, {"C", m}}; });
+        Tree tree = treeFromOrder({"A", "B", "C"});
+        tree->axis = 'h';
+        p.tree = tree.get();
+        Rects tooSmall;
+        bool rearranged = false;
+        const auto out = compute("dwindle", PORT, {"A", "B", "C"}, p, &tooSmall, nullptr, &rearranged);
+        QCOMPARE(tooSmall.size(), 1);
+        QCOMPARE(tooSmall.first().first, "C");
+        QCOMPARE(dump(out), "A=0,0,1000,1000 B=0,1000,1000,1000");
+        QVERIFY(rearranged); // the caller tries C again: the tiles are others now
+        compute("dwindle", PORT, {"A", "B"}, p, &tooSmall, nullptr, &rearranged);
+        QVERIFY(!rearranged);
+    }
+
+    void dwindleRearrangesBesideAPinnedHalf()
+    {
+        auto p = with(noGaps(), [](Params &p) {
+            p.half = Half{"H", Dir::Left};
+            p.minSizes = {{"B", QSizeF(800, 100)}, {"C", QSizeF(500, 100)}};
+        });
+        Tree tree = treeFromOrder({"A", "B", "C"});
+        tree->axis = 'v';
+        tree->b->axis = 'h';
+        p.tree = tree.get();
+        Rects tooSmall;
+        const auto out = compute("dwindle", R(0, 0, 2000, 2000), {"A", "B", "C", "H"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(at(out, "H"), R(0, 0, 1000, 2000));
+        QCOMPARE(leaves(tree.get()), (QStringList{"A", "C", "B"}));
+    }
+
+    void dwindleStacksEightWideWindows()
+    {
+        QStringList ids;
+        const auto p = with(noGaps(), [&](Params &p) {
+            for (int i = 0; i < 8; i++) {
+                ids << QString(QChar('A' + i));
+                p.minSizes[ids.last()] = QSizeF(900, 100);
+            }
+        });
+        Rects tooSmall;
+        dw(R(0, 0, 1000, 4000), ids, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+    }
+
+    void dwindleGivesUpSoonWhenManyWindowsCannotFit()
+    {
+        QStringList ids;
+        const auto p = with(noGaps(), [&](Params &p) {
+            for (int i = 0; i < 40; i++) {
+                ids << QString::number(i);
+                p.minSizes[ids.last()] = QSizeF(900, 900);
+            }
+        });
+        Rects tooSmall;
+        QElapsedTimer timer;
+        timer.start();
+        dw(LAND, ids, p, &tooSmall);
+        QCOMPARE(tooSmall.size(), 38);
+        QVERIFY(timer.elapsed() < 3000); // runs inside KWin; about 0.8 s in a build without optimization, without the limits far longer
+    }
+
+    void rearrangingKeepsTheOtherSplitsAsTheUserLeftThem()
+    {
+        auto p = with(noGaps(), [](Params &p) {
+            p.minSizes = {{"A", QSizeF(100, 100)}, {"B", QSizeF(800, 100)}, {"C", QSizeF(500, 100)}};
+        });
+        Tree tree = treeFromOrder({"A", "B", "C"});
+        tree->axis = 'v';
+        tree->toggled = true;
+        tree->ratio = 0.7;
+        tree->b->axis = 'h';
+        p.tree = tree.get();
+        Rects tooSmall;
+        const auto out = compute("dwindle", PORT, {"A", "B", "C"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(at(out, "B"), R(0, 1400, 1000, 600));
+        QVERIFY(tree->toggled);
+    }
+
+    void dwindleTurnsOtherSplitsBeforeOneTheUserToggled()
+    {
+        auto p = with(noGaps(), [](Params &p) {
+            p.minSizes = {{"A", QSizeF(700, 300)}, {"B", QSizeF(500, 300)}, {"C", QSizeF(900, 300)}};
+        });
+        Tree tree = treeFromOrder({"A", "B", "C"});
+        p.tree = tree.get();
+        compute("dwindle", LAND, {"A", "B", "C"}, p); // A beside B over C
+        QVERIFY(treeToggle(tree.get(), "B"));
+        Rects tooSmall;
+        const auto out = compute("dwindle", LAND, {"A", "B", "C"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(dump(out), "A=0,0,2000,500 B=0,500,1000,500 C=1000,500,1000,500"); // still side by side
+    }
+
+    void dwindleTurnsTheInnerSplitFirst()
+    {
+        // (A over B|C) | (D|E): turning B|C or turning D|E would do, and B|C is deeper
+        auto p = with(noGaps(), [](Params &p) {
+            p.minSizes = {{"A", QSizeF(100, 100)}, {"B", QSizeF(900, 350)}, {"C", QSizeF(900, 350)}, {"D", QSizeF(800, 200)}, {"E", QSizeF(800, 700)}};
+        });
+        Tree tree = treeInsert(treeInsert(treeInsert(treeFromOrder({"A", "D"}), "B", "A"), "C", "B"), "E", "D");
+        tree->a->axis = 'v';
+        p.tree = tree.get();
+        Rects tooSmall;
+        const auto out = compute("dwindle", R(0, 0, 3000, 1000), {"A", "B", "C", "D", "E"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(dump(out), "A=0,0,1400,300 B=0,300,1400,350 C=0,650,1400,350 D=1400,0,800,1000 E=2200,0,800,1000");
+    }
+
+    void aToggleThatCannotFitIsTakenBack()
+    {
+        const QSizeF m(900, 300);
+        auto p = with(noGaps(), [&](Params &p) { p.minSizes = {{"A", m}, {"B", m}}; });
+        Tree tree = treeFromOrder({"A", "B"});
+        p.tree = tree.get();
+        compute("dwindle", PORT, {"A", "B"}, p);
+        tree->ratio = 0.7;
+        QVERIFY(treeToggle(tree.get(), "B"));
+        Rects tooSmall;
+        bool rearranged = false;
+        const auto out = compute("dwindle", PORT, {"A", "B"}, p, &tooSmall, nullptr, &rearranged);
+        QVERIFY(tooSmall.isEmpty() && rearranged);
+        QCOMPARE(dump(out), "A=0,0,1000,1400 B=0,1400,1000,600");
+        QVERIFY(!tree->toggled); // its axis is the layout's again, not the user's
+    }
+
+    void theWindowThatCameLastIsTheOneThatMoves()
+    {
+        // B comes back from minimized into C's tile, C is later in the order
+        auto p = with(noGaps(), [](Params &p) {
+            p.minSizes = {{"A", QSizeF(300, 300)}, {"B", QSizeF(300, 600)}, {"C", QSizeF(700, 700)}};
+            p.newest = "B";
+        });
+        Tree tree = treeInsert(treeFromOrder({"A", "C"}), "B", "C", true);
+        p.tree = tree.get();
+        Rects tooSmall;
+        const auto out = compute("dwindle", DLAND, {"A", "B", "C"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(at(out, "C"), R(800, 0, 800, 1000));
+        QCOMPARE(leaves(tree.get()), (QStringList{"A", "B", "C"}));
+    }
+
+    void anotherWindowMovesWhenTheNewestHasNoRoomAnywhere()
+    {
+        auto p = with(noGaps(), [](Params &p) {
+            p.minSizes = {{"A", QSizeF(1100, 500)}, {"B", QSizeF(1100, 900)}, {"C", QSizeF(1100, 1000)}};
+        });
+        Rects tooSmall;
+        const auto d = dw(R(0, 0, 2560, 1440), {"A", "B", "C"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(d.out.size(), 3);
+    }
+
+    void turningTheWindowsOwnSplitKeepsItsOrderAndRatio()
+    {
+        auto p = with(noGaps(), [](Params &p) {
+            p.minSizes = {{"A", QSizeF(600, 100)}, {"B", QSizeF(600, 100)}};
+            p.newest = "A";
+        });
+        Tree tree = treeFromOrder({"A", "B"});
+        tree->axis = 'h';
+        tree->ratio = 0.7;
+        p.tree = tree.get();
+        QCOMPARE(dump(compute("dwindle", PORT, {"A", "B"}, p)), "A=0,0,1000,1400 B=0,1400,1000,600");
+    }
+
+    void rearrangingLeavesAWindowThatIsNotLaidOutInTheTree()
+    {
+        auto p = with(noGaps(), [](Params &p) { p.minSizes = {{"B", QSizeF(800, 100)}, {"C", QSizeF(500, 100)}}; });
+        Tree tree = treeFromOrder({"A", "X", "B", "C"}); // X is minimized
+        p.tree = tree.get();
+        Rects tooSmall;
+        const auto out = compute("dwindle", PORT, {"A", "B", "C"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(out.size(), 3);
+        QVERIFY(leaves(tree.get()).contains("X"));
+    }
+
+    void theNewArrangementStaysWhenThereIsRoomAgain()
+    {
+        auto p = with(noGaps(), [](Params &p) { p.minSizes = {{"B", QSizeF(800, 100)}, {"C", QSizeF(500, 100)}}; });
+        Tree tree = treeFromOrder({"A", "B", "C"});
+        p.tree = tree.get();
+        const auto first = compute("dwindle", PORT, {"A", "B", "C"}, p);
+        QCOMPARE(leaves(tree.get()), (QStringList{"A", "C", "B"}));
+        p.minSizes.clear();
+        QCOMPARE(dump(compute("dwindle", PORT, {"A", "B", "C"}, p)), dump(first));
     }
 
     void computeReportsEveryWindowThatCannotFitLatestFirst()

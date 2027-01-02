@@ -17,8 +17,8 @@ enum class Dir { Left, Right, Up, Down };
 // Dwindle tree. A leaf holds a window id; a split holds two subtrees.
 struct Node {
     QString id;           // leaf only
-    char axis = 0;        // split: 'h' side by side, 'v' stacked, 0 until first laid out (then from the region's shape)
-    bool toggled = false; // the user flipped the axis: keep it when the screen changes orientation
+    char axis = 0;        // split: 'h' side by side, 'v' stacked, 0 until first laid out (then from the region's shape); also turned to make room
+    bool toggled = false; // the user chose the axis: keep it when the screen changes orientation
     double ratio = 0.5;   // share of the first subtree
     std::unique_ptr<Node> a, b;
     QRectF region;        // split: where it was last laid out
@@ -43,7 +43,8 @@ struct Params {
     int gapInner = 0;
     int gapOuter = 0;
     bool smartGaps = false;
-    Node *tree = nullptr;     // dwindle only; must not contain the half window
+    Node *tree = nullptr;     // dwindle only; must not contain the half window; rearranged when windows do not fit
+    QString newest;           // dwindle only: the window tiled last, the first to go to another tile; it need not be the last in the order
     std::optional<Half> half; // this window takes half the area, the layout runs in the other half
     QString lone;             // the screen's only window fills "full", the "half-height" top or "half-width" left part
     QList<double> rows;       // rows layout: height share per window, in order; empty = equal heights
@@ -74,12 +75,13 @@ void treeResetAxes(Node *node);
 bool treeToggle(Node *tree, const QString &id);
 
 // Rects for ids, gaps applied, whole-pixel coordinates. Splits move so each window gets its
-// minimum size where the others allow it. When they do not all fit, the last windows in the
-// order are left out and appended to tooSmall, with the tile they would have had.
-// A pinned half that cannot get its minimum without starving the other side sets halfDropped:
-// the caller releases the pin and lays out again.
+// minimum size where the others allow it. When they do not all fit, dwindle rearranges its tree
+// and sets rearranged: the newest window splits another tile, or splits turn. When that does not
+// help either, the last windows in the order are left out and appended to tooSmall, with the tile
+// they would have had. A pinned half that does not fit even with every other window left out sets
+// halfDropped: the caller releases the pin and lays out again.
 Rects compute(const QString &layout, const QRectF &area, const QStringList &ids, const Params &params,
-              Rects *tooSmall = nullptr, bool *halfDropped = nullptr);
+              Rects *tooSmall = nullptr, bool *halfDropped = nullptr, bool *rearranged = nullptr);
 
 // KWin's minimum size is a client size: add the frame-minus-client margins of a decorated window.
 // A window the effect will make borderless keeps its client minimum as-is.

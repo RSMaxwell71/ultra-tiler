@@ -36,7 +36,7 @@ In master-stack layout, the master area SHALL be on the left with the stack to i
 - **THEN** A fills the top 55% of the tiling area and B and C sit side by side in the bottom 45%
 
 ### Requirement: Aspect-ratio splits
-In dwindle layout, each new split SHALL divide the area being split across its longer side: side by side when the area is wider than tall, one above the other otherwise, unless the user toggled that split.
+In dwindle layout, each new split SHALL divide the area being split across its longer side: side by side when the area is wider than tall, one above the other otherwise, unless the user toggled that split or it was turned to make room (tiling-layouts, "Dwindle rearranges before it floats").
 
 #### Scenario: Portrait dwindle
 - **GIVEN** an empty portrait screen in dwindle layout

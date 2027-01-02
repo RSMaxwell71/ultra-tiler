@@ -32,7 +32,7 @@ The user SHALL be able to focus the tiled window nearest to the focused window i
 - **THEN** A stays focused
 
 ### Requirement: Directional move
-The user SHALL be able to move the focused tiled window in a direction, by shortcut. The window leaves its slot and joins the nearest tile in that direction: in dwindle it splits that tile, taking the half on the side of travel; in other layouts it moves just past that tile in the window order. With no tile in that direction, it moves to the screen on that side, if any, and is appended there.
+The user SHALL be able to move the focused tiled window in a direction, by shortcut. The window leaves its slot and joins the nearest tile in that direction: in dwindle it splits that tile, taking the half on the side of travel, where the minimum sizes allow it; in other layouts it moves just past that tile in the window order. With no tile in that direction, it moves to the screen on that side, if any, and is appended there.
 
 #### Scenario: Move into the stack
 - **GIVEN** master-stack with A in the master area and B in the stack, A focused

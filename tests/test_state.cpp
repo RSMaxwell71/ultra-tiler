@@ -187,6 +187,25 @@ private Q_SLOTS:
         QVERIFY(Layout::rectOf(rects, "A").has_value());
     }
 
+    void aWindowWithoutAMinimumStillGetsAUsableTile()
+    {
+        const auto mins = layoutMinSizes(setup({"A", "B"}), {{"A", QSizeF(0, 0)}, {"B", QSizeF(502, 40)}});
+        QCOMPARE(mins.value("A"), QSizeF(100, 100));
+        QCOMPARE(mins.value("B"), QSizeF(502, 100));
+    }
+
+    void everyTileIsUsableWhenTheNeighboursNeedNearlyAll()
+    {
+        St st = setup({"A", "B"});
+        Layout::Params p;
+        p.tree = context(st, K1).tree.get();
+        p.minSizes = layoutMinSizes(st, {{"A", QSizeF(0, 0)}, {"B", QSizeF(880, 40)}});
+        Layout::Rects tooSmall;
+        const auto rects = Layout::compute("dwindle", QRectF(0, 0, 1000, 500), {"A", "B"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QVERIFY(Layout::rectOf(rects, "A")->width() >= 100);
+    }
+
     void tilingClearsTheNoRoomMark()
     {
         St st = setup({"A"});
