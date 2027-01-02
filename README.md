@@ -26,7 +26,7 @@ Layouts: dwindle (spiral), master-stack, monocle, quarter, rows (full-width, sta
 
 Dialogs open centered over the window that opened them: their parent, or for parentless prompts like polkit's agent, the window that was focused just before.
 
-Tiles respect each window's minimum size: a split moves so the window on each side gets at least its minimum width or height, as long as the other side keeps its own. When that is not enough, dwindle moves the newest window to another tile with room or turns a split. Only when a screen still cannot give every tiled window its minimum, the windows that do not fit, latest first, float centered over where their tile would be until there is room again.
+Tiles respect each window's minimum size: a split moves so the window on each side gets at least its minimum width or height, as long as the other side keeps its own. When that is not enough, dwindle moves the newest window to another tile with room or turns splits, those you toggled last. Only when a screen still cannot give every tiled window its minimum do windows float, latest first, centered over where their tile would be until there is room again.
 
 ## Before you install
 

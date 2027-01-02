@@ -20,7 +20,7 @@ Each layout SHALL place windows only inside the tiling area of a screen: the scr
 - **THEN** desktop 1 still shows A and B in their earlier positions
 
 ### Requirement: Dwindle layout
-The dwindle layout SHALL split the area of the newest window in two for each additional window, alternating into a spiral, with the split axis chosen by the multi-monitor aspect-ratio rule.
+The dwindle layout SHALL split the area of the newest window in two for each additional window, alternating into a spiral, with the split axis chosen by the multi-monitor aspect-ratio rule. Where the windows would not get their minimum sizes that way, "Dwindle rearranges before it floats" applies.
 
 #### Scenario: Three windows
 - **GIVEN** an empty landscape tiling area in dwindle layout
@@ -32,15 +32,20 @@ The dwindle layout SHALL split the area of the newest window in two for each add
 - **THEN** it fills the whole tiling area
 
 ### Requirement: Dwindle split toggle
-The user SHALL be able to flip the split axis of the split that contains the focused window, by shortcut.
+The user SHALL be able to flip the split axis of the split that contains the focused window, by shortcut. The flipped axis SHALL hold as long as other changes can give every window its minimum size; when only flipping it back can, the layout SHALL flip it back.
 
 #### Scenario: Flip split
 - **GIVEN** windows B and C stacked vertically in a dwindle split
 - **WHEN** the user focuses B and triggers "toggle split"
 - **THEN** B and C are placed side by side in the same area
 
+#### Scenario: The flip has no room
+- **GIVEN** two windows stacked on a portrait screen 1000 px wide, each 900 px wide at least
+- **WHEN** the user triggers "toggle split"
+- **THEN** they stay stacked as they were and nothing floats
+
 ### Requirement: Stable dwindle splits
-When a tiled window closes, minimizes or leaves the screen, the dwindle layout SHALL give its area to its sibling and keep the split axis of every other split unchanged, including axes the user toggled.
+When a tiled window closes, minimizes or leaves the screen, the dwindle layout SHALL give its area to its sibling and keep the split axis of every other split unchanged, including axes the user toggled, as long as every window gets its minimum size that way.
 
 #### Scenario: Toggled split survives a close
 - **GIVEN** a toggled split elsewhere in the dwindle tree
@@ -113,7 +118,7 @@ Layouts SHALL take each window's minimum size into account: a split SHALL move s
 - **THEN** its tile is compared against 700 px, not against 700 plus the decoration it will lose
 
 ### Requirement: Pinned half tile makes room for its minimum
-A pinned half window SHALL move the half's edge so that it gets its minimum. When the windows on the other side no longer fit beside it, the most recently tiled of them SHALL float, one at a time, until the rest fit. The pin SHALL be released only when the half cannot get its minimum even with every other window floated. While pinned, the half window itself SHALL never float for lack of room.
+A pinned half window SHALL move the half's edge so that it gets its minimum. When the windows on the other side no longer fit beside it, in dwindle also after rearranging them, the most recently tiled of them SHALL float, one at a time, until the rest fit. The pin SHALL be released only when the half cannot get its minimum even with every other window floated. While pinned, the half window itself SHALL never float for lack of room.
 
 #### Scenario: Pinned half needs more room
 - **GIVEN** a window pinned to the left half with minimum width 600 on a 1000 px wide area, and a window on the right
@@ -144,7 +149,12 @@ The effect SHALL react to an xdg window's minimum and maximum size changes for e
 - **THEN** it does nothing and KWin keeps running
 
 ### Requirement: Dwindle rearranges before it floats
-When a dwindle screen cannot give every tiled window its minimum size as it is split, the layout SHALL first put the most recently tiled window in another tile where all windows fit, trying the largest tile first, and otherwise turn as few splits as needed, the inner ones first. A window SHALL float for lack of room only when neither gives every window its minimum. The new arrangement SHALL stay when room appears again.
+When a dwindle screen cannot give every tiled window its minimum size as it is split, the layout SHALL try these in order and keep the first that gives it:
+
+1. the most recently tiled window, or else the last in the order, splits another tile, the largest first;
+2. as few splits as needed turn, the inner ones first;
+3. that window splits another tile across its shorter side;
+4. a split whose axis the user chose, by toggling it or by moving a window there, turns or is taken apart.
 
 #### Scenario: Another tile has room
 - **GIVEN** a portrait screen with a window that needs little width in the top half and one that needs 908 px in the bottom half
@@ -156,8 +166,26 @@ When a dwindle screen cannot give every tiled window its minimum size as it is s
 - **WHEN** a third window that needs 900 px of width opens
 - **THEN** the three windows are stacked and nothing floats
 
+#### Scenario: A toggled split is spared
+- **GIVEN** a landscape screen with A beside B and C, which the user toggled to stand side by side
+- **WHEN** the three no longer fit side by side, but B and C do below A
+- **THEN** A is above B and C, which are still side by side
+
+#### Scenario: A window comes back
+- **GIVEN** a minimized window that is not the last in the order
+- **WHEN** it is restored and its old place has no room for it
+- **THEN** that window goes to another tile with room, and the others keep their places
+
+### Requirement: Rearranged tiles stay
+A window SHALL float for lack of room only when no rearrangement gives every window its minimum; of a screen with more than seven windows only the six innermost splits need be turned. When windows float and the rest is rearranged, the floated ones SHALL be tried again. The new arrangement SHALL stay when room appears again; turned splits follow the screen's shape again when its orientation changes.
+
+#### Scenario: Room appears again
+- **GIVEN** a window that went to another tile because its own had no room
+- **WHEN** the windows that needed the room no longer do
+- **THEN** every window keeps its tile
+
 ### Requirement: Smallest tile
-Every tiled window SHALL be given a tile of at least 100x100 px, also when it declares a smaller minimum size or none.
+Every tiled window SHALL be given a tile of at least 100x100 px, also when it declares a smaller minimum size or none. A tiled-maximized window is drawn over the whole area and is exempt.
 
 #### Scenario: A window without a minimum
 - **GIVEN** a tiled window that declares no minimum size
@@ -165,7 +193,7 @@ Every tiled window SHALL be given a tile of at least 100x100 px, also when it de
 - **THEN** its tile is at least 100x100 px, or the most recently tiled window floats
 
 ### Requirement: Windows that do not fit float
-When the tiling area cannot give every tiled window its minimum size, the most recently tiled windows SHALL float, centered over where their tile would be, until the remaining windows fit. The layout SHALL float the last window in the order even when that window itself fits, then repeat with the new last window; with a pinned half, it floats the latest window other than the half.
+When the tiling area cannot give every tiled window its minimum size, in dwindle also after rearranging, the most recently tiled windows SHALL float, centered over where their tile would be, until the remaining windows fit. The layout SHALL float the last window in the order even when that window itself fits, then repeat with the new last window; with a pinned half, it floats the latest window other than the half.
 
 #### Scenario: No room
 - **GIVEN** windows whose minimum sizes together exceed the tiling area

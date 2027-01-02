@@ -62,6 +62,13 @@ ultra-tiler SHALL log at info level each change of a screen's layout, with the c
 - **WHEN** the portrait layout changes from dwindle to master-stack and settings are applied
 - **THEN** the journal shows `ultra-tiler: layout DP-1 dwindle -> master-stack (settings)`
 
+### Requirement: Rearranged tiles
+When dwindle rearranges a screen's tiles to give every window its minimum size, ultra-tiler SHALL log one line at info level with the connector and the cause.
+
+#### Scenario: A window has no room in its tile
+- **WHEN** a new window goes to another tile because its own has no room
+- **THEN** the journal shows a `rearrange <connector>` line
+
 ### Requirement: Shortcut actions
 ultra-tiler SHALL log at info level each shortcut action it runs, with the action name and the window it acts on. When an action changes nothing, it SHALL log why: no active window, window not managed, no neighbour in that direction, or a limit reached.
 

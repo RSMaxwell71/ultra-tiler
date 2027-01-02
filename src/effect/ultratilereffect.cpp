@@ -913,20 +913,23 @@ void UltraTilerEffect::retile(const QString &k)
     }
     const auto layoutParams = [&] {
         return Layout::Params{.masterRatio = sp.masterRatio, .masterCount = sp.masterCount, .gapInner = m_cfg.gapInner, .gapOuter = m_cfg.gapOuter,
-                              .smartGaps = m_cfg.smartGaps, .tree = c->tree.get(), .half = c->half,
+                              .smartGaps = m_cfg.smartGaps, .tree = c->tree.get(), .newest = c->last, .half = c->half,
                               .lone = Config::loneFor(m_cfg, outputName, portrait), .rows = c->rows,
                               .minSizes = State::layoutMinSizes(m_st, minSizes)};
     };
     Layout::Rects tooSmall;
-    bool halfDropped = false;
-    c->rects = Layout::compute(c->layout, a, ids, layoutParams(), &tooSmall, &halfDropped);
+    bool halfDropped = false, rearranged = false;
+    c->rects = Layout::compute(c->layout, a, ids, layoutParams(), &tooSmall, &halfDropped, &rearranged);
     if (halfDropped && c->half) { // not both sides: release the pin and tile normally
         State::clearHalf(m_st, k);
         tooSmall.clear();
-        c->rects = Layout::compute(c->layout, a, ids, layoutParams(), &tooSmall);
+        c->rects = Layout::compute(c->layout, a, ids, layoutParams(), &tooSmall, nullptr, &rearranged);
+    }
+    if (rearranged) {
+        qCInfo(UT).noquote() << QStringLiteral("ultra-tiler: rearrange %1: as it was split, a window had less than its minimum size").arg(outputName);
     }
 
-    bool roomAppeared = false;
+    bool roomAppeared = rearranged && !tooSmall.isEmpty(); // the tiles are others now: the windows without room may fit
     m_applying = true;
     for (const auto &[id, rect] : tooSmall) {
         // No room for its minimum: float it centered over the tile it was denied, once.
@@ -937,7 +940,7 @@ void UltraTilerEffect::retile(const QString &k)
             continue; // already placed there: a retry that still does not fit does not move it
         }
         if (KWin::Window *w = window(id)) {
-            qCInfo(UT).noquote() << QStringLiteral("ultra-tiler: float %1: no room on %2 (below its minimum size)").arg(describe(w), outputName);
+            qCInfo(UT).noquote() << QStringLiteral("ultra-tiler: float %1: no room on %2 (a window would be below its minimum size)").arg(describe(w), outputName);
             w->moveResize(Layout::centerOver(QRectF(QPointF(), w->frameGeometry().size()), rect, a));
         }
         roomAppeared = true; // the new float frees room for the other no-room windows

@@ -35,7 +35,7 @@ Win *findWin(St &st, const QString &id)
     return it == st.windows.end() ? nullptr : &it->second;
 }
 
-static const QSizeF MIN_TILE(100, 100); // for a window that declares no minimum: its neighbours could squeeze it to nothing
+static const QSizeF MIN_TILE(100, 100); // for a window that declares no minimum or a smaller one: its neighbours could squeeze it to nothing
 
 QHash<QString, QSizeF> layoutMinSizes(const St &st, const QHash<QString, QSizeF> &sizes)
 {
