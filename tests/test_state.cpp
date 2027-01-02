@@ -187,6 +187,13 @@ private Q_SLOTS:
         QVERIFY(Layout::rectOf(rects, "A").has_value());
     }
 
+    void aWindowWithoutAMinimumStillGetsAUsableTile()
+    {
+        const auto mins = layoutMinSizes(setup({"A", "B"}), {{"A", QSizeF(0, 0)}, {"B", QSizeF(502, 40)}});
+        QCOMPARE(mins.value("A"), QSizeF(100, 100));
+        QCOMPARE(mins.value("B"), QSizeF(502, 100));
+    }
+
     void tilingClearsTheNoRoomMark()
     {
         St st = setup({"A"});

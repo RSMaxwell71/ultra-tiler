@@ -43,7 +43,7 @@ struct Params {
     int gapInner = 0;
     int gapOuter = 0;
     bool smartGaps = false;
-    Node *tree = nullptr;     // dwindle only; must not contain the half window
+    Node *tree = nullptr;     // dwindle only; must not contain the half window; rearranged when windows do not fit
     std::optional<Half> half; // this window takes half the area, the layout runs in the other half
     QString lone;             // the screen's only window fills "full", the "half-height" top or "half-width" left part
     QList<double> rows;       // rows layout: height share per window, in order; empty = equal heights
@@ -74,8 +74,9 @@ void treeResetAxes(Node *node);
 bool treeToggle(Node *tree, const QString &id);
 
 // Rects for ids, gaps applied, whole-pixel coordinates. Splits move so each window gets its
-// minimum size where the others allow it. When they do not all fit, the last windows in the
-// order are left out and appended to tooSmall, with the tile they would have had.
+// minimum size where the others allow it. When they do not all fit, dwindle rearranges its tree:
+// the last window moves to another tile, or splits turn. When that does not help either, the last
+// windows in the order are left out and appended to tooSmall, with the tile they would have had.
 // A pinned half that cannot get its minimum without starving the other side sets halfDropped:
 // the caller releases the pin and lays out again.
 Rects compute(const QString &layout, const QRectF &area, const QStringList &ids, const Params &params,

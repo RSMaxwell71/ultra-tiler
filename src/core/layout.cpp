@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QSet>
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace Layout
@@ -599,6 +600,94 @@ static Rects computeOnce(const QString &layout, const QRectF &area, const QStrin
     return out;
 }
 
+static bool allFit(const Rects &rects, const QHash<QString, QSizeF> &mins)
+{
+    return std::all_of(rects.cbegin(), rects.cend(), [&](const auto &tile) {
+        const QSizeF m = minOf(mins, tile.first);
+        return (m.width() <= 0 || tile.second.width() >= m.width()) && (m.height() <= 0 || tile.second.height() >= m.height());
+    });
+}
+
+static Tree clone(const Node *node)
+{
+    if (!node) {
+        return nullptr;
+    }
+    Tree out = split(clone(node->a.get()), clone(node->b.get()), node->axis, node->toggled);
+    out->id = node->id;
+    out->ratio = node->ratio;
+    out->region = node->region;
+    return out;
+}
+
+// The splits that divide space between active windows, the outer ones first.
+static QList<Node *> splitsInUse(Node *node, const QSet<QString> &active)
+{
+    if (!node || node->isLeaf()) {
+        return {};
+    }
+    const bool used = hasActive(node->a.get(), active) && hasActive(node->b.get(), active);
+    return (used ? QList<Node *>{node} : QList<Node *>{}) + splitsInUse(node->a.get(), active) + splitsInUse(node->b.get(), active);
+}
+
+// A dwindle tree in which every active window gets its minimum, or null when none was found:
+// newest in another tile, the largest first; otherwise the same tree with as few splits turned
+// as possible, the inner ones first.
+static Tree roomFor(const QString &newest, const QRectF &area, const QStringList &active, Params params)
+{
+    const Node *tree = params.tree;
+    const auto lay = [&](Node *t, const QStringList &ids) {
+        params.tree = t;
+        return computeOnce("dwindle", area, ids, params, {});
+    };
+
+    const Tree without = treeRemove(clone(tree), newest);
+    QStringList others = active;
+    others.removeAll(newest);
+    Rects tiles = lay(without.get(), others);
+    std::stable_sort(tiles.begin(), tiles.end(), [](const auto &x, const auto &y) {
+        return x.second.width() * x.second.height() > y.second.width() * y.second.height();
+    });
+    const QStringList targets = leaves(without.get());
+    for (const auto &[id, rect] : std::as_const(tiles)) {
+        if (!targets.contains(id)) { // the pinned half is not in the tree
+            continue;
+        }
+        Tree moved = treeInsert(clone(without.get()), newest, id);
+        if (allFit(lay(moved.get(), active), params.minSizes)) {
+            return moved;
+        }
+    }
+
+    Tree turned = clone(tree);
+    QList<Node *> splits = splitsInUse(turned.get(), QSet<QString>(active.cbegin(), active.cend()));
+    // shortcut: only the 6 innermost splits are turned (64 layouts), search smarter if a screen ever holds more windows
+    splits = splits.last(std::min<qsizetype>(splits.size(), 6));
+    QList<uint> choices;
+    for (uint turn = 1; turn < 1u << splits.size(); turn++) {
+        choices << turn;
+    }
+    std::sort(choices.begin(), choices.end(), [](uint x, uint y) {
+        const int nx = std::popcount(x), ny = std::popcount(y);
+        return nx != ny ? nx < ny : x > y;
+    });
+    const auto flip = [&](uint turn) {
+        for (int i = 0; i < splits.size(); i++) {
+            if (turn >> i & 1) {
+                splits[i]->axis = splits[i]->axis == 'h' ? 'v' : 'h';
+            }
+        }
+    };
+    for (const uint turn : std::as_const(choices)) {
+        flip(turn);
+        if (allFit(lay(turned.get(), active), params.minSizes)) {
+            return turned;
+        }
+        flip(turn); // back
+    }
+    return nullptr;
+}
+
 Rects compute(const QString &layout, const QRectF &area, const QStringList &ids, const Params &params, Rects *tooSmall,
               bool *halfDropped)
 {
@@ -625,19 +714,7 @@ Rects compute(const QString &layout, const QRectF &area, const QStringList &ids,
         if (layout == "monocle" && !params.half) {
             break;
         }
-        bool fits = true;
-        for (const QString &id : active) {
-            const auto r = rectOf(out, id);
-            if (!r) {
-                continue;
-            }
-            const QSizeF m = minOf(params.minSizes, id);
-            if ((m.width() > 0 && r->width() < m.width()) || (m.height() > 0 && r->height() < m.height())) {
-                fits = false;
-                break;
-            }
-        }
-        if (fits) {
+        if (allFit(out, params.minSizes)) {
             break;
         }
         // The most recently tiled window gives way, whether or not it is the one that is too small.
@@ -653,6 +730,13 @@ Rects compute(const QString &layout, const QRectF &area, const QStringList &ids,
             return out;
         }
         const QString id = active.at(drop);
+        if (layout == "dwindle" && params.tree) {
+            if (Tree better = roomFor(id, area, active, params)) {
+                *params.tree = std::move(*better); // in place: the caller owns the root
+                out = computeOnce(layout, area, active, params, shares);
+                break;
+            }
+        }
         if (tooSmall) {
             tooSmall->append({id, rectOf(out, id).value_or(QRectF())});
         }

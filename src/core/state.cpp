@@ -35,13 +35,15 @@ Win *findWin(St &st, const QString &id)
     return it == st.windows.end() ? nullptr : &it->second;
 }
 
+static const QSizeF MIN_TILE(100, 100); // for a window that declares no minimum: its neighbours could squeeze it to nothing
+
 QHash<QString, QSizeF> layoutMinSizes(const St &st, const QHash<QString, QSizeF> &sizes)
 {
     QHash<QString, QSizeF> out;
     for (auto it = sizes.cbegin(); it != sizes.cend(); ++it) {
         const auto w = st.windows.find(it.key());
         if (w == st.windows.end() || !w->second.tiledMax) {
-            out.insert(it.key(), it.value());
+            out.insert(it.key(), it.value().expandedTo(MIN_TILE));
         }
     }
     return out;

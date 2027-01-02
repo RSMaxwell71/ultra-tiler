@@ -143,6 +143,27 @@ The effect SHALL react to an xdg window's minimum and maximum size changes for e
 - **WHEN** the handler runs
 - **THEN** it does nothing and KWin keeps running
 
+### Requirement: Dwindle rearranges before it floats
+When a dwindle screen cannot give every tiled window its minimum size as it is split, the layout SHALL first put the most recently tiled window in another tile where all windows fit, trying the largest tile first, and otherwise turn as few splits as needed, the inner ones first. A window SHALL float for lack of room only when neither gives every window its minimum. The new arrangement SHALL stay when room appears again.
+
+#### Scenario: Another tile has room
+- **GIVEN** a portrait screen with a window that needs little width in the top half and one that needs 908 px in the bottom half
+- **WHEN** a window that needs 502 px of width opens and the two do not fit side by side in the bottom half
+- **THEN** the new window is tiled beside the one in the top half and nothing floats
+
+#### Scenario: A split turns
+- **GIVEN** a portrait screen 1000 px wide with two windows, each 900 px wide at least
+- **WHEN** a third window that needs 900 px of width opens
+- **THEN** the three windows are stacked and nothing floats
+
+### Requirement: Smallest tile
+Every tiled window SHALL be given a tile of at least 100x100 px, also when it declares a smaller minimum size or none.
+
+#### Scenario: A window without a minimum
+- **GIVEN** a tiled window that declares no minimum size
+- **WHEN** its neighbours need nearly all of the area
+- **THEN** its tile is at least 100x100 px, or the most recently tiled window floats
+
 ### Requirement: Windows that do not fit float
 When the tiling area cannot give every tiled window its minimum size, the most recently tiled windows SHALL float, centered over where their tile would be, until the remaining windows fit. The layout SHALL float the last window in the order even when that window itself fits, then repeat with the new last window; with a pinned half, it floats the latest window other than the half.
 

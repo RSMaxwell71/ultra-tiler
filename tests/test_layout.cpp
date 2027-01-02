@@ -317,7 +317,7 @@ private Q_SLOTS:
     void dwindleFloatsTheLatestWindowWhenBothMinimumsCannotFit()
     {
         auto p = with(noGaps(), [](Params &p) {
-            p.minSizes = {{"A", QSizeF(0, 814)}, {"B", QSizeF(0, 814)}};
+            p.minSizes = {{"A", QSizeF(600, 814)}, {"B", QSizeF(600, 814)}};
         });
         Rects tooSmall;
         const auto out = dw(R(0, 0, 1000, 1424), {"A", "B"}, p, &tooSmall).out;
@@ -325,6 +325,31 @@ private Q_SLOTS:
         QCOMPARE(tooSmall.size(), 1);
         QCOMPARE(tooSmall.first().first, QString("B"));
         QCOMPARE(tooSmall.first().second, R(0, 712, 1000, 712)); // where B's tile would have been
+    }
+
+    void dwindlePutsAWindowThatDoesNotFitInAnotherTileWithRoom()
+    {
+        // B's tile cannot be shared side by side (908 + 502 + gap > 1412), A's can
+        const auto p = with(noGaps(), [](Params &p) {
+            p.gapInner = 10;
+            p.gapOuter = 14;
+            p.minSizes = {{"A", QSizeF(176, 82)}, {"B", QSizeF(908, 588)}, {"C", QSizeF(502, 394)}};
+        });
+        Rects tooSmall;
+        const auto d = dw(R(0, 0, 1440, 2524), {"A", "B", "C"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(dump(d.out), "A=14,14,701,1243 B=14,1267,1412,1243 C=725,14,701,1243");
+        QCOMPARE(leaves(d.tree.get()), (QStringList{"A", "C", "B"})); // it stays there
+    }
+
+    void dwindleTurnsASplitWhenNoTileHasRoom()
+    {
+        const QSizeF m(900, 300);
+        const auto p = with(noGaps(), [&](Params &p) { p.minSizes = {{"A", m}, {"B", m}, {"C", m}}; });
+        Rects tooSmall;
+        const auto d = dw(R(0, 0, 1000, 2000), {"A", "B", "C"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(dump(d.out), "A=0,0,1000,1000 B=0,1000,1000,500 C=0,1500,1000,500");
     }
 
     void computeReportsEveryWindowThatCannotFitLatestFirst()

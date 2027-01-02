@@ -65,7 +65,8 @@ void resetScreens(St &st);
 Win &win(St &st, const QString &id);     // created when missing
 Win *findWin(St &st, const QString &id); // null when missing
 
-// Minimum sizes to lay out with: a tiled-maximized window is drawn over the whole area, so it has none.
+// Minimum sizes to lay out with, at least 100x100: a tiled-maximized window is drawn over the whole
+// area, so it has none.
 QHash<QString, QSizeF> layoutMinSizes(const St &st, const QHash<QString, QSizeF> &sizes);
 
 // ---- context order ----
