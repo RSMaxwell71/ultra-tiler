@@ -149,12 +149,13 @@ The effect SHALL react to an xdg window's minimum and maximum size changes for e
 - **THEN** it does nothing and KWin keeps running
 
 ### Requirement: Dwindle rearranges before it floats
-When a dwindle screen cannot give every tiled window its minimum size as it is split, the layout SHALL try these in order and keep the first that gives it:
+When a dwindle screen cannot give every tiled window its minimum size, the layout SHALL keep the first of these that can:
 
-1. the most recently tiled window, or else the last in the order, splits another tile, the largest first;
-2. as few splits as needed turn, the inner ones first;
+1. the newest window (or the last in the order) splits another tile, the largest first;
+2. as few splits as needed turn, inner ones first;
 3. that window splits another tile across its shorter side;
-4. a split whose axis the user chose, by toggling it or by moving a window there, turns or is taken apart.
+4. a split the user chose, by a toggle or a move, turns or is taken apart;
+5. one of the other windows splits another tile, with at most ten windows.
 
 #### Scenario: Another tile has room
 - **GIVEN** a portrait screen with a window that needs little width in the top half and one that needs 908 px in the bottom half
@@ -177,7 +178,7 @@ When a dwindle screen cannot give every tiled window its minimum size as it is s
 - **THEN** that window goes to another tile with room, and the others keep their places
 
 ### Requirement: Rearranged tiles stay
-A window SHALL float for lack of room only when no rearrangement gives every window its minimum; of a screen with more than seven windows only the six innermost splits need be turned. When windows float and the rest is rearranged, the floated ones SHALL be tried again. The new arrangement SHALL stay when room appears again; turned splits follow the screen's shape again when its orientation changes.
+A window SHALL float for lack of room only when none of the steps above gives every window its minimum; of a screen with more than seven windows only the six innermost splits need be turned. When windows float and the rest is rearranged, the floated ones SHALL be tried again. The new arrangement SHALL stay when room appears again; turned splits follow the screen's shape again when its orientation changes.
 
 #### Scenario: Room appears again
 - **GIVEN** a window that went to another tile because its own had no room

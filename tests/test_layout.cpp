@@ -450,7 +450,7 @@ private Q_SLOTS:
         timer.start();
         dw(LAND, ids, p, &tooSmall);
         QCOMPARE(tooSmall.size(), 38);
-        QVERIFY(timer.elapsed() < 5000); // runs inside KWin; without the limit on splits it never ends
+        QVERIFY(timer.elapsed() < 3000); // runs inside KWin; about 0.8 s in a build without optimization, without the limits far longer
     }
 
     void rearrangingKeepsTheOtherSplitsAsTheUserLeftThem()
@@ -532,6 +532,42 @@ private Q_SLOTS:
         QVERIFY(tooSmall.isEmpty());
         QCOMPARE(at(out, "C"), R(800, 0, 800, 1000));
         QCOMPARE(leaves(tree.get()), (QStringList{"A", "B", "C"}));
+    }
+
+    void anotherWindowMovesWhenTheNewestHasNoRoomAnywhere()
+    {
+        auto p = with(noGaps(), [](Params &p) {
+            p.minSizes = {{"A", QSizeF(1100, 500)}, {"B", QSizeF(1100, 900)}, {"C", QSizeF(1100, 1000)}};
+        });
+        Rects tooSmall;
+        const auto d = dw(R(0, 0, 2560, 1440), {"A", "B", "C"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(d.out.size(), 3);
+    }
+
+    void turningTheWindowsOwnSplitKeepsItsOrderAndRatio()
+    {
+        auto p = with(noGaps(), [](Params &p) {
+            p.minSizes = {{"A", QSizeF(600, 100)}, {"B", QSizeF(600, 100)}};
+            p.newest = "A";
+        });
+        Tree tree = treeFromOrder({"A", "B"});
+        tree->axis = 'h';
+        tree->ratio = 0.7;
+        p.tree = tree.get();
+        QCOMPARE(dump(compute("dwindle", PORT, {"A", "B"}, p)), "A=0,0,1000,1400 B=0,1400,1000,600");
+    }
+
+    void rearrangingLeavesAWindowThatIsNotLaidOutInTheTree()
+    {
+        auto p = with(noGaps(), [](Params &p) { p.minSizes = {{"B", QSizeF(800, 100)}, {"C", QSizeF(500, 100)}}; });
+        Tree tree = treeFromOrder({"A", "X", "B", "C"}); // X is minimized
+        p.tree = tree.get();
+        Rects tooSmall;
+        const auto out = compute("dwindle", PORT, {"A", "B", "C"}, p, &tooSmall);
+        QVERIFY(tooSmall.isEmpty());
+        QCOMPARE(out.size(), 3);
+        QVERIFY(leaves(tree.get()).contains("X"));
     }
 
     void theNewArrangementStaysWhenThereIsRoomAgain()
